@@ -29,7 +29,7 @@ contract AvalLens {
     uint256 private constant POOLS_SLOT = 2;
     uint256 private constant ORACLES_SLOT = 3;
     uint256 private constant VAULTS_SLOT = 5;
-    uint256 private constant VAULT_SLOTS = 19;
+    uint256 private constant VAULT_SLOTS = 20;
     uint256 private constant ORACLE_SLOTS = 1 + TwapLib.CARDINALITY;
 
     AvalHook public immutable hook;
@@ -82,6 +82,10 @@ contract AvalLens {
         v.benchValue0 = uint256(s[16]);
         v.benchShares0 = uint256(s[17]);
         v.benchSqrtPrice0 = uint160(uint256(s[18]));
+
+        w = uint256(s[19]);
+        v.pendingOperator = address(uint160(w));
+        v.operatorChangeEpoch = uint64(w >> 160);
     }
 
     /// @notice The pool's TWAP oracle (accumulator and checkpoint ring buffer).

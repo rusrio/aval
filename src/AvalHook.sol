@@ -109,6 +109,9 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
         uint256 benchValue0;
         uint256 benchShares0;
         uint160 benchSqrtPrice0;
+        // operator change, executable once epoch >= operatorChangeEpoch + 2
+        address pendingOperator;
+        uint64 operatorChangeEpoch;
     }
 
     struct PendingDeposit {
@@ -159,6 +162,9 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
     event BondWithdrawalCancelled(uint256 indexed vaultId);
     event BondWithdrawn(uint256 indexed vaultId, uint256 amount);
     event Slashed(uint256 indexed vaultId, uint64 indexed epoch, uint256 amount);
+    event OperatorChangeProposed(uint256 indexed vaultId, address indexed newOperator, uint64 epoch);
+    event OperatorChangeCancelled(uint256 indexed vaultId);
+    event OperatorChanged(uint256 indexed vaultId, address indexed oldOperator, address indexed newOperator);
     event SafeModeEntered(uint256 indexed vaultId, uint256 bond);
     event SafeModeExited(uint256 indexed vaultId);
     /// @param vaultValue Vault value at TWAP before the slash (bond token).
@@ -194,6 +200,8 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
     error VaultNotFound();
     error OnlyOwner();
     error OnlyOperator();
+    error NoOperatorChange();
+    error OperatorChangeLocked();
     error PolicyLocked();
     error NothingPending();
     error InsufficientShares();
@@ -292,8 +300,7 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
     /// @param vaultId The vault.
     /// @param policy The new policy.
     function setPolicy(uint256 vaultId, PolicyLib.Policy calldata policy) external {
-        Vault storage v = _vault(vaultId);
-        if (msg.sender != v.owner) revert OnlyOwner();
+        Vault storage v = _ownedVault(vaultId);
         if (v.totalShares != 0 || v.pending0 != 0 || v.pending1 != 0) revert PolicyLocked();
         PolicyLib.validate(policy, v.key.tickSpacing);
         v.policy = policy;
@@ -407,8 +414,7 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
     /// @param vaultId The vault.
     /// @param amount Bond to add.
     function addBond(uint256 vaultId, uint256 amount) external nonReentrant {
-        Vault storage v = _vault(vaultId);
-        if (msg.sender != v.owner) revert OnlyOwner();
+        Vault storage v = _ownedVault(vaultId);
         if (amount == 0) revert ZeroAmount();
         v.bond += amount;
         if (v.safeMode && v.bond >= MIN_BOND) {
@@ -424,8 +430,7 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
     /// @param vaultId The vault.
     /// @param amount Bond to withdraw.
     function requestBondWithdrawal(uint256 vaultId, uint256 amount) external {
-        Vault storage v = _vault(vaultId);
-        if (msg.sender != v.owner) revert OnlyOwner();
+        Vault storage v = _ownedVault(vaultId);
         if (amount == 0) revert ZeroAmount();
         v.bondWithdrawalAmount = amount;
         v.bondWithdrawalEpoch = v.epoch;
@@ -435,8 +440,7 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
     /// @notice Cancels the pending bond withdrawal request.
     /// @param vaultId The vault.
     function cancelBondWithdrawal(uint256 vaultId) external {
-        Vault storage v = _vault(vaultId);
-        if (msg.sender != v.owner) revert OnlyOwner();
+        Vault storage v = _ownedVault(vaultId);
         if (v.bondWithdrawalAmount == 0) revert NoBondWithdrawal();
         v.bondWithdrawalAmount = 0;
         emit BondWithdrawalCancelled(vaultId);
@@ -446,8 +450,7 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
     /// @dev While the vault holds value, the remaining bond must stay >= MIN_BOND and cover TVL / MAX_LEVERAGE.
     /// @param vaultId The vault.
     function executeBondWithdrawal(uint256 vaultId) external nonReentrant {
-        Vault storage v = _vault(vaultId);
-        if (msg.sender != v.owner) revert OnlyOwner();
+        Vault storage v = _ownedVault(vaultId);
         uint256 requested = v.bondWithdrawalAmount;
         if (requested == 0) revert NoBondWithdrawal();
         if (v.epoch < uint256(v.bondWithdrawalEpoch) + 2) revert BondWithdrawalLocked();
@@ -469,6 +472,39 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
     // ------------------------------------------------------------------
     // Operator
     // ------------------------------------------------------------------
+
+    /// @notice Proposes a new operator. Executable after one full epoch (once the proposal's epoch and the next one
+    ///         have both been settled), so LPs can withdraw first. Replaces any prior proposal. Only the owner.
+    /// @param vaultId The vault.
+    /// @param newOperator The proposed operator.
+    function proposeOperator(uint256 vaultId, address newOperator) external {
+        Vault storage v = _ownedVault(vaultId);
+        if (newOperator == address(0)) revert ZeroAddress();
+        v.pendingOperator = newOperator;
+        v.operatorChangeEpoch = v.epoch;
+        emit OperatorChangeProposed(vaultId, newOperator, v.epoch);
+    }
+
+    /// @notice Cancels the pending operator change. Only the owner.
+    /// @param vaultId The vault.
+    function cancelOperatorChange(uint256 vaultId) external {
+        Vault storage v = _ownedVault(vaultId);
+        if (v.pendingOperator == address(0)) revert NoOperatorChange();
+        v.pendingOperator = address(0);
+        emit OperatorChangeCancelled(vaultId);
+    }
+
+    /// @notice Executes the matured operator change. Only the owner.
+    /// @param vaultId The vault.
+    function executeOperatorChange(uint256 vaultId) external {
+        Vault storage v = _ownedVault(vaultId);
+        address next = v.pendingOperator;
+        if (next == address(0)) revert NoOperatorChange();
+        if (v.epoch < uint256(v.operatorChangeEpoch) + 2) revert OperatorChangeLocked();
+        emit OperatorChanged(vaultId, v.operator, next);
+        v.operator = next;
+        v.pendingOperator = address(0);
+    }
 
     /// @notice Moves the vault's liquidity to [tickLower, tickUpper). Only the operator, within policy limits.
     /// @dev Removes all liquidity (fees go to idle), adds the max liquidity idle balances allow at spot,
@@ -615,10 +651,9 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
         values = new bytes32[](nSlots);
         assembly ("memory-safe") {
             let ptr := add(values, 0x20)
-            for { let i := 0 } lt(i, nSlots) { i := add(i, 1) } { mstore(
-                add(ptr, shl(5, i)),
-                sload(add(startSlot, i))
-            ) }
+            for { let i := 0 } lt(i, nSlots) { i := add(i, 1) } {
+                mstore(add(ptr, shl(5, i)), sload(add(startSlot, i)))
+            }
         }
     }
 
@@ -703,6 +738,11 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
     function _vault(uint256 vaultId) internal view returns (Vault storage v) {
         v = _vaults[vaultId];
         if (v.owner == address(0)) revert VaultNotFound();
+    }
+
+    function _ownedVault(uint256 vaultId) internal view returns (Vault storage v) {
+        v = _vault(vaultId);
+        if (msg.sender != v.owner) revert OnlyOwner();
     }
 
     function _validatePoolKey(PoolKey calldata key) internal view {
