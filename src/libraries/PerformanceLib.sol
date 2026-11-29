@@ -100,6 +100,23 @@ library PerformanceLib {
             : FullMath.mulDivRoundingUp(scaled, sqrtPriceX96, sqrtPrice0X96);
     }
 
+    /// @notice In-range ratio in bps: the vault position's fee growth over the pool's global fee growth, both
+    ///         per unit of liquidity, with the two tokens weighted by value at `sqrtPriceX96`. 0 if the pool earned
+    ///         no fees. Capped at 100%.
+    function inRangeBps(
+        uint256 inside0,
+        uint256 inside1,
+        uint256 global0,
+        uint256 global1,
+        uint160 sqrtPriceX96,
+        bool bondIsToken0
+    ) internal pure returns (uint256) {
+        uint256 den = valueInBond(global0, global1, sqrtPriceX96, bondIsToken0, false);
+        if (den == 0) return 0;
+        uint256 bps = FullMath.mulDiv(valueInBond(inside0, inside1, sqrtPriceX96, bondIsToken0, false), BPS, den);
+        return bps > BPS ? BPS : bps;
+    }
+
     /// @notice `min(bond, max(0, bench - value - bench * toleranceBps) * slashRatioBps)`, ratio rounded up.
     /// @dev With slashRatioBps < BPS the result never exceeds the shortfall beyond tolerance.
     function slashAmount(uint256 bench, uint256 value, uint256 toleranceBps, uint256 slashRatioBps, uint256 bond)

@@ -29,7 +29,7 @@ contract AvalLens {
     uint256 private constant POOLS_SLOT = 2;
     uint256 private constant ORACLES_SLOT = 3;
     uint256 private constant VAULTS_SLOT = 5;
-    uint256 private constant VAULT_SLOTS = 20;
+    uint256 private constant VAULT_SLOTS = 24;
     uint256 private constant ORACLE_SLOTS = 1 + TwapLib.CARDINALITY;
 
     AvalHook public immutable hook;
@@ -86,6 +86,11 @@ contract AvalLens {
         w = uint256(s[19]);
         v.pendingOperator = address(uint160(w));
         v.operatorChangeEpoch = uint64(w >> 160);
+
+        v.inRange0 = uint256(s[20]);
+        v.inRange1 = uint256(s[21]);
+        v.globalStart0 = uint256(s[22]);
+        v.globalStart1 = uint256(s[23]);
     }
 
     /// @notice The pool's TWAP oracle (accumulator and checkpoint ring buffer).
@@ -157,9 +162,38 @@ contract AvalLens {
         }
     }
 
+    /// @notice In-range ratio (bps) of the current epoch so far; mirrors the value `settleEpoch` would emit now.
+    function getInRangeRatio(uint256 vaultId) external view returns (uint256) {
+        AvalHook.Vault memory v = getVault(vaultId);
+        PoolId id = v.key.toId();
+        uint160 sqrtTwap = TickMath.getSqrtPriceAtTick(getTwapTick(id));
+        (uint256 p0, uint256 p1) = _pendingGrowth(vaultId, v, id);
+        (uint256 g0, uint256 g1) = poolManager.getFeeGrowthGlobals(id);
+        unchecked {
+            return PerformanceLib.inRangeBps(
+                v.inRange0 + p0, v.inRange1 + p1, g0 - v.globalStart0, g1 - v.globalStart1, sqrtTwap, _bondIsToken0(id)
+            );
+        }
+    }
+
     // ------------------------------------------------------------------
     // Internal
     // ------------------------------------------------------------------
+
+    function _pendingGrowth(uint256 vaultId, AvalHook.Vault memory v, PoolId id)
+        internal
+        view
+        returns (uint256 g0, uint256 g1)
+    {
+        if (v.liquidity == 0) return (0, 0);
+        (, uint256 last0, uint256 last1) =
+            poolManager.getPositionInfo(id, address(hook), v.tickLower, v.tickUpper, bytes32(vaultId));
+        (uint256 inside0, uint256 inside1) = poolManager.getFeeGrowthInside(id, v.tickLower, v.tickUpper);
+        unchecked {
+            g0 = inside0 - last0;
+            g1 = inside1 - last1;
+        }
+    }
 
     function _tryTwap(PoolId id) internal view returns (bool, int24) {
         (, int24 tick,,) = poolManager.getSlot0(id);

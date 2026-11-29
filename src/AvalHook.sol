@@ -112,6 +112,11 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
         // operator change, executable once epoch >= operatorChangeEpoch + 2
         address pendingOperator;
         uint64 operatorChangeEpoch;
+        // in-range ratio: position fee growth accrued this epoch, and pool fee growth at epoch start (wrapping)
+        uint256 inRange0;
+        uint256 inRange1;
+        uint256 globalStart0;
+        uint256 globalStart1;
     }
 
     struct PendingDeposit {
@@ -169,6 +174,7 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
     event SafeModeExited(uint256 indexed vaultId);
     /// @param vaultValue Vault value at TWAP before the slash (bond token).
     /// @param benchmarkValue Benchmark scaled to `totalShares` (0 if the epoch started without shares).
+    /// @param inRangeBps Share of the pool's fee growth the vault's position captured this epoch (bps).
     event EpochSettled(
         uint256 indexed vaultId,
         uint64 indexed epoch,
@@ -177,7 +183,8 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
         uint256 benchmarkValue,
         uint256 totalShares,
         uint256 depositValue,
-        uint256 sharesMinted
+        uint256 sharesMinted,
+        uint256 inRangeBps
     );
 
     // ------------------------------------------------------------------
@@ -291,6 +298,7 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
         v.policy = policy;
         v.bond = bondAmount;
         v.epochStart = uint64(block.timestamp);
+        (v.globalStart0, v.globalStart1) = poolManager.getFeeGrowthGlobals(id);
 
         if (bondAmount > 0) ERC20(bondToken).safeTransferFrom(msg.sender, address(this), bondAmount);
         emit VaultCreated(vaultId, id, msg.sender, operator, bondAmount);
@@ -575,8 +583,9 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
         v.benchValue0 = postSlashValue + depositValue;
         v.benchShares0 = totalShares + minted;
         v.benchSqrtPrice0 = sqrtTwap;
+        uint256 inRange = _closeInRange(vaultId, v, id, sqrtTwap, bond0);
 
-        emit EpochSettled(vaultId, epoch, twapTick, vaultValue, benchmark, totalShares, depositValue, minted);
+        emit EpochSettled(vaultId, epoch, twapTick, vaultValue, benchmark, totalShares, depositValue, minted, inRange);
         _safeModeStep(vaultId, v, id, twapTick);
     }
 
@@ -663,6 +672,7 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
 
     function _unlockWithdraw(uint256 vaultId, uint128 liq) internal returns (bytes memory) {
         Vault storage v = _vaults[vaultId];
+        _accrueInRange(vaultId, v);
         (BalanceDelta delta, BalanceDelta fees) = _modify(vaultId, v, v.tickLower, v.tickUpper, -int256(uint256(liq)));
         _settleDeltas(v.key, delta.amount0(), delta.amount1());
         // callerDelta = principal + fees, both non-negative when removing.
@@ -679,6 +689,7 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
         int256 net1;
 
         if (v.liquidity > 0) {
+            _accrueInRange(vaultId, v);
             (BalanceDelta out,) = _modify(vaultId, v, v.tickLower, v.tickUpper, -int256(uint256(v.liquidity)));
             net0 = out.amount0();
             net1 = out.amount1();
@@ -866,14 +877,55 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
         view
         returns (uint256 f0, uint256 f1)
     {
-        if (v.liquidity == 0) return (0, 0);
-        (uint128 liq, uint256 last0, uint256 last1) =
-            poolManager.getPositionInfo(id, address(this), v.tickLower, v.tickUpper, bytes32(vaultId));
+        (uint256 g0, uint256 g1, uint128 liq) = _pendingGrowth(vaultId, v, id);
+        f0 = FullMath.mulDiv(g0, liq, FixedPoint128.Q128);
+        f1 = FullMath.mulDiv(g1, liq, FixedPoint128.Q128);
+    }
+
+    /// @dev Fee growth per liquidity (Q128, wrapping) the position earned since its last modification.
+    function _pendingGrowth(uint256 vaultId, Vault storage v, PoolId id)
+        internal
+        view
+        returns (uint256 g0, uint256 g1, uint128 liq)
+    {
+        if (v.liquidity == 0) return (0, 0, 0);
+        uint256 last0;
+        uint256 last1;
+        (liq, last0, last1) = poolManager.getPositionInfo(id, address(this), v.tickLower, v.tickUpper, bytes32(vaultId));
         (uint256 inside0, uint256 inside1) = poolManager.getFeeGrowthInside(id, v.tickLower, v.tickUpper);
         unchecked {
-            f0 = FullMath.mulDiv(inside0 - last0, liq, FixedPoint128.Q128);
-            f1 = FullMath.mulDiv(inside1 - last1, liq, FixedPoint128.Q128);
+            g0 = inside0 - last0;
+            g1 = inside1 - last1;
         }
+    }
+
+    /// @dev Adds the position's pending fee growth to this epoch's in-range accumulator. Must run right before
+    ///      every modifyLiquidity on the position (which resets its feeGrowthInsideLast).
+    function _accrueInRange(uint256 vaultId, Vault storage v) internal {
+        (uint256 g0, uint256 g1,) = _pendingGrowth(vaultId, v, v.key.toId());
+        unchecked {
+            v.inRange0 += g0;
+            v.inRange1 += g1;
+        }
+    }
+
+    /// @dev Epoch in-range ratio, then restarts the accumulators. The pending growth stays in the position until
+    ///      its next modification, so it is pre-subtracted from the new epoch's accumulator (wrapping).
+    function _closeInRange(uint256 vaultId, Vault storage v, PoolId id, uint160 sqrtTwap, bool bond0)
+        internal
+        returns (uint256 bps)
+    {
+        (uint256 p0, uint256 p1,) = _pendingGrowth(vaultId, v, id);
+        (uint256 g0, uint256 g1) = poolManager.getFeeGrowthGlobals(id);
+        unchecked {
+            bps = PerformanceLib.inRangeBps(
+                v.inRange0 + p0, v.inRange1 + p1, g0 - v.globalStart0, g1 - v.globalStart1, sqrtTwap, bond0
+            );
+            v.inRange0 = 0 - p0;
+            v.inRange1 = 0 - p1;
+        }
+        v.globalStart0 = g0;
+        v.globalStart1 = g1;
     }
 
     function _dynamicFee(TwapLib.Oracle storage oracle, int24 tick) internal view returns (uint24) {

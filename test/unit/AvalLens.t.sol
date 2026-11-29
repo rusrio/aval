@@ -17,7 +17,7 @@ contract AvalLensTest is AvalFixture {
     using StateLibrary for IPoolManager;
 
     bytes32 constant EPOCH_SETTLED =
-        keccak256("EpochSettled(uint256,uint64,int24,uint256,uint256,uint256,uint256,uint256)");
+        keccak256("EpochSettled(uint256,uint64,int24,uint256,uint256,uint256,uint256,uint256,uint256)");
 
     /// @dev Every field distinct, so a wrong offset can't decode to the right value by accident.
     function _oddPolicy() internal pure returns (PolicyLib.Policy memory) {
