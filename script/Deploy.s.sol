@@ -26,9 +26,14 @@ import {PolicyLib} from "src/libraries/PolicyLib.sol";
 contract Deploy is Script, Deployers {
     using PoolIdLibrary for PoolKey;
 
-    uint256 internal constant BOND = 10_000e6;
-    uint256 internal constant SEED_USDC = 30_000e6;
-    uint256 internal constant SEED_WETH = 10 ether;
+    /// @dev Agent A (honest): well bonded. Agent B (lazy): bond just above MIN_BOND so its slashes push it into
+    ///      safe mode within a few epochs of the demo; its seed stays under its TVL cap (bond * MAX_LEVERAGE).
+    uint256 internal constant BOND_A = 10_000e6;
+    uint256 internal constant SEED_A_USDC = 30_000e6;
+    uint256 internal constant SEED_A_WETH = 10 ether;
+    uint256 internal constant BOND_B = 1_200e6;
+    uint256 internal constant SEED_B_USDC = 5_000e6;
+    uint256 internal constant SEED_B_WETH = 1.6 ether;
 
     struct Config {
         address deployer;
@@ -60,10 +65,11 @@ contract Deploy is Script, Deployers {
         weth.approve(address(swapRouter), type(uint256).max);
 
         PolicyLib.Policy memory policy = _demoPolicy(cfg.epochLength);
-        uint256 vaultA = hook.createVault(key, policy, cfg.agentA, BOND, sqrtPrice);
-        uint256 vaultB = hook.createVault(key, policy, cfg.agentB, BOND, sqrtPrice);
-        _seed(hook, vaultA, address(usdc) < address(weth));
-        _seed(hook, vaultB, address(usdc) < address(weth));
+        uint256 vaultA = hook.createVault(key, policy, cfg.agentA, BOND_A, sqrtPrice);
+        uint256 vaultB = hook.createVault(key, policy, cfg.agentB, BOND_B, sqrtPrice);
+        bool usdcIs0 = address(usdc) < address(weth);
+        _seed(hook, vaultA, usdcIs0, SEED_A_USDC, SEED_A_WETH);
+        _seed(hook, vaultB, usdcIs0, SEED_B_USDC, SEED_B_WETH);
         AvalLens lens = new AvalLens(hook);
         vm.stopBroadcast();
 
@@ -78,7 +84,7 @@ contract Deploy is Script, Deployers {
         cfg.agentA = vm.envOr("AGENT_A", address(0x70997970C51812dc3A010C7d01b50e0d17dc79C8)); // anvil #1
         cfg.agentB = vm.envOr("AGENT_B", address(0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC)); // anvil #2
         cfg.twapWindow = uint32(vm.envOr("TWAP_WINDOW", uint256(120)));
-        cfg.epochLength = uint32(vm.envOr("EPOCH_LENGTH", uint256(300)));
+        cfg.epochLength = uint32(vm.envOr("EPOCH_LENGTH", uint256(600)));
         cfg.ethPrice = vm.envOr("ETH_PRICE", uint256(3000));
     }
 
@@ -126,8 +132,8 @@ contract Deploy is Script, Deployers {
         });
     }
 
-    function _seed(AvalHook hook, uint256 vaultId, bool usdcIs0) internal {
-        (uint256 a0, uint256 a1) = usdcIs0 ? (SEED_USDC, SEED_WETH) : (SEED_WETH, SEED_USDC);
+    function _seed(AvalHook hook, uint256 vaultId, bool usdcIs0, uint256 usdcAmount, uint256 wethAmount) internal {
+        (uint256 a0, uint256 a1) = usdcIs0 ? (usdcAmount, wethAmount) : (wethAmount, usdcAmount);
         hook.deposit(vaultId, a0, a1);
     }
 
