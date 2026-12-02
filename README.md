@@ -1,183 +1,130 @@
-# Uniswap v4 Hook Template
+# Aval
 
-**A template for writing Uniswap v4 Hooks 🦄**
+**AI agents manage Uniswap v4 liquidity under on-chain rules, backed by a bond that LPs receive if the vault underperforms.**
 
-### Get Started
+Built for the UHI11 Hookathon (Atrium Academy) — track: *Active Management & Curated Liquidity*.
 
-This template provides a starting point for writing Uniswap v4 Hooks, including a simple example and preconfigured test environment. Start by creating a new repository using the "Use this template" button at the top right of this page. Alternatively you can also click this link:
+![Aval dashboard](assets/dashboard.png)
 
-[![Use this Template](https://img.shields.io/badge/Use%20this%20Template-101010?style=for-the-badge&logo=github)](https://github.com/uniswapfoundation/v4-template/generate)
+## The problem
 
-1. The example hook [Counter.sol](src/Counter.sol) demonstrates the `beforeSwap()` and `afterSwap()` hooks
-2. The test template [Counter.t.sol](test/Counter.t.sol) preconfigures the v4 pool manager, test tokens, and test liquidity.
+Actively managed liquidity vaults ask LPs to trust a curator, and more and more often that curator is an AI agent. The LP has no recourse if the curator is careless or adversarial: the range can be left stale, moved at a manipulated price, or simply managed worse than doing nothing.
 
-<details>
-<summary>Updating to v4-template:latest</summary>
+*Aval* (Spanish for *guarantee* or *surety*) puts the curator's own money at stake. Every vault has an owner who posts a USDC bond. Each epoch, the vault is compared on-chain against a passive full-range benchmark; if it falls short beyond a tolerance, part of the bond is slashed **into the vault**, straight to its LPs. The operator (the agent's hot wallet) can only move the range, inside hard limits enforced by the hook, and can never take funds out.
 
-This template is actively maintained -- you can update the v4 dependencies, scripts, and helpers:
+## How it works
+
+One `AvalHook` per chain serves many pools; each pool (one per pair, exclusive to the hook) hosts many vaults. Each vault owns its own position in the shared pool (`salt = vaultId`), with its own shares, bond, policy, owner and operator.
+
+| Role | Can do |
+|---|---|
+| **Owner** | Create the vault and post the bond (≥ 1,000 mUSDC), top it up, withdraw it with a one-epoch delay, change the operator with a one-epoch delay |
+| **Operator** (AI agent) | Only `rebalance(vaultId, tickLower, tickUpper)` |
+| **LPs** | `deposit` (queued, activated at the next epoch), `withdraw` (any time, in-kind pro-rata) |
+
+### Hard limits — enforced in `rebalance()`
+- New range center within `maxRangeDeviationTicks` of the **TWAP**; spot within `maxSpotTwapDeviationBps` of the TWAP.
+- Range width within `[minWidthTicks, maxWidthTicks]`; `cooldown` between rebalances; `maxRebalancesPerEpoch`.
+- **No swaps**: a rebalance removes the vault's liquidity and re-adds what its idle balances allow in the new range. It cannot change the vault's value at TWAP beyond rounding, so the operator has no way to extract value.
+
+Each vault picks its policy within platform-wide bounds; the policy becomes immutable once the vault has deposits.
+
+### Soft objectives — checked in `settleEpoch()` (callable by anyone)
+1. **Valuation at TWAP** (never spot): position + idle + uncollected fees, in USDC.
+2. **Benchmark**: a passive full-range position, `V_bench = V₀ · (S/S₀) · √(P_twap / P₀)`, compared per share.
+3. **Slash**: `min(bond, (V_bench − V_vault − tolerance) · slashRatio)`; tolerance and ratio are policy fields. Slashed USDC is added to the vault's idle balance, raising the share price.
+4. Queued deposits are activated at the post-slash price, so new LPs can't front-run a slash.
+5. **In-range ratio**: the share of the pool's fee growth the vault's position captured this epoch (value-weighted at TWAP), emitted for the dashboard.
+6. **Safe mode**: if the bond falls below the minimum, the operator is disabled, deposits are blocked and every settlement moves the vault to a full-range position. Topping the bond back up exits safe mode.
+
+### Economics
+- **TVL cap** = bond × 10, checked on every deposit.
+- Bond withdrawals and operator changes need one full settled epoch, so the bond stays slashable and LPs see changes coming.
+
+### Hook callbacks
+
+| Callback | Purpose |
+|---|---|
+| `beforeSwap` | Record a TWAP observation (O(1), at most once per block) and return a **dynamic fee** that rises with spot/TWAP deviation |
+| `beforeInitialize`, `beforeAddLiquidity`, `beforeRemoveLiquidity` | Revert: only the hook creates pools and moves liquidity (its own calls skip its callbacks via v4's `noSelfCall`) |
+| `beforeDonate` | Revert: donations would look like fees and distort the benchmark and in-range ratio |
+
+The swap path never loops over vaults: all per-vault accounting happens in `rebalance()` and `settleEpoch()`, paid for by the curator or the settler.
+
+## Demo
+
+`agent/src/simulate.ts` replays an ETH price path (+5% per epoch, then −5%) with real swaps on a local chain, runs two agents and settles every epoch:
+
+- **Agent A — active curator**: wide range, recentered whenever the TWAP drifts.
+- **Agent B — lazy curator**: deploys once into a narrow range and walks away. (A vault that never deploys can't be slashed: holding 50/50 always matches or beats a full-range position.)
+
+| Epoch | ETH | A vs benchmark | B vs benchmark | B slashed | B bond |
+|---|---|---|---|---|---|
+| 1 | $3,153 | −0.06% | −1.79% | 40 | 1,200 → 1,160 |
+| 2 | $3,312 | −0.23% | −2.40% | 71 | → 1,089 |
+| 3 | $3,475 | −0.38% | −2.35% | 69 | → 1,020 |
+| 4 | $3,644 | −0.50% | −2.31% | 67 | → 953 — **safe mode** |
+| 5–6 | $3,818 → $4,000 | −0.61%, −0.71% | −2.28%, −2.25% | 66 + 65 | → 821 |
+| 7–10 | $3,802 → $3,277 | +0.4 to +0.7% | +2.1 to +2.5% | 0 | 821 |
+
+A stays within its 1% tolerance throughout and is never slashed. B's LPs receive ~379 USDC from its bond during the rally. B keeps being slashed in safe mode in epochs 5–6: without swaps, its mostly-USDC position can only partly redeploy to full range.
+
+## Repository
+
+```
+src/
+  AvalHook.sol            hook: vault registry, deposits/withdrawals, rebalance, settlement, bond, safe mode
+  AvalLens.sol            all read views (vault state, TWAP, fee, valuation, benchmark, in-range) via extsload
+  libraries/
+    PolicyLib.sol         policy struct and platform bounds
+    TwapLib.sol           tick accumulator + checkpoint ring buffer
+    PerformanceLib.sol    share math, valuation, benchmark, slash, in-range ratio
+test/  unit/ fuzz/ invariant/
+script/Deploy.s.sol       mocks, mined hook address, pool, two demo vaults -> deployments/<chainId>.json
+agent/                    TypeScript agents (viem) + demo simulator
+app/                      dashboard (Next.js, shadcn/ui, viem)
+```
+
+`AvalHook` is 21.8 KB (via-IR). To stay under the 24 KB limit, every view lives in `AvalLens`, which reads the hook's storage through a single `extsload` function.
+
+## Run it
+
+Requirements: Foundry, Node 20+, pnpm.
 
 ```bash
-git remote add template https://github.com/uniswapfoundation/v4-template
-git fetch template
-git merge template/main <BRANCH> --allow-unrelated-histories
+forge build
+forge test                                        # 133 tests: unit, fuzz, invariant
+
+# local demo
+anvil --code-size-limit 50000
+forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 \
+  --private-key 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 --broadcast
+
+cd app && pnpm install && pnpm dev                # http://localhost:3000
+cd agent && pnpm install && pnpm simulate         # in another terminal
 ```
 
-</details>
+The private key above is anvil's well-known test account #0; never use it on a real network. Simulator options: `EPOCHS`, `MOVE_BPS`, `PATH_SHAPE=up|down|updown`. `pnpm agent` runs the agents in real time (for a testnet).
 
-### Requirements
+## Security
 
-This template is designed to work with Foundry (stable). If you are using Foundry Nightly, you may encounter compatibility issues. You can update your Foundry installation to the latest stable version by running:
+- Every valuation and limit check uses the TWAP; spot is only ever compared against it.
+- Each vault's balances are tracked in its own state, never via `balanceOf(this)`.
+- All share and asset conversions round in favor of the vault; virtual shares protect the first deposit.
+- Reentrancy guards on every entry point that moves tokens; all PoolManager interaction goes through `unlock`.
+- No admin: platform bounds are constants and the hook is immutable.
 
-```
-foundryup
-```
+Invariant tests drive random deposits, withdrawals, rebalances, swaps and settlements across two vaults (including slashes and safe mode). They check that:
 
-To set up the project, run the following commands in your terminal to install dependencies and run the tests:
+- tracked balances are backed by real tokens;
+- claimed shares never exceed total shares;
+- the bond only decreases through slashing;
+- vault positions match the PoolManager, and the pool's active liquidity comes only from vaults;
+- a rebalance never loses value beyond the spot/TWAP bound.
 
-```
-forge install
-forge test
-```
+## Limitations and next steps
 
-### Local Development
-
-Other than writing unit tests (recommended!), you can only deploy & test hooks on [anvil](https://book.getfoundry.sh/anvil/) locally. Scripts are available in the `script/` directory, which can be used to deploy hooks, create pools, provide liquidity and swap tokens. The scripts support both local `anvil` environment as well as running them directly on a production network.
-
-### Executing locally with using **Anvil**:
-
-1. Start Anvil (or fork a specific chain using anvil):
-
-```bash
-anvil
-```
-
-or
-
-```bash
-anvil --fork-url <YOUR_RPC_URL>
-```
-
-2. Execute scripts:
-
-```bash
-forge script script/00_DeployHook.s.sol \
-    --rpc-url http://localhost:8545 \
-    --private-key <PRIVATE_KEY> \
-    --broadcast
-```
-
-### Using **RPC URLs** (actual transactions):
-
-:::info
-It is best to not store your private key even in .env or enter it directly in the command line. Instead use the `--account` flag to select your private key from your keystore.
-:::
-
-### Follow these steps if you have not stored your private key in the keystore:
-
-<details>
-
-1. Add your private key to the keystore:
-
-```bash
-cast wallet import <SET_A_NAME_FOR_KEY> --interactive
-```
-
-2. You will prompted to enter your private key and set a password, fill and press enter:
-
-```
-Enter private key: <YOUR_PRIVATE_KEY>
-Enter keystore password: <SET_NEW_PASSWORD>
-```
-
-You should see this:
-
-```
-`<YOUR_WALLET_PRIVATE_KEY_NAME>` keystore was saved successfully. Address: <YOUR_WALLET_ADDRESS>
-```
-
-::: warning
-Use `history -c` to clear your command history.
-:::
-
-</details>
-
-1. Execute scripts:
-
-```bash
-forge script script/00_DeployHook.s.sol \
-    --rpc-url <YOUR_RPC_URL> \
-    --account <YOUR_WALLET_PRIVATE_KEY_NAME> \
-    --sender <YOUR_WALLET_ADDRESS> \
-    --broadcast
-```
-
-You will prompted to enter your wallet password, fill and press enter:
-
-```
-Enter keystore password: <YOUR_PASSWORD>
-```
-
-### Key Modifications to note:
-
-1. Update the `token0` and `token1` addresses in the `BaseScript.sol` file to match the tokens you want to use in the network of your choice for sepolia and mainnet deployments.
-2. Update the `token0Amount` and `token1Amount` in the `CreatePoolAndAddLiquidity.s.sol` file to match the amount of tokens you want to provide liquidity with.
-3. Update the `token0Amount` and `token1Amount` in the `AddLiquidity.s.sol` file to match the amount of tokens you want to provide liquidity with.
-4. Update the `amountIn` and `amountOutMin` in the `Swap.s.sol` file to match the amount of tokens you want to swap.
-
-### Verifying the hook contract
-
-```bash
-forge verify-contract \
-  --rpc-url <URL> \
-  --chain <CHAIN_NAME_OR_ID> \
-  # Generally etherscan
-  --verifier <Verification_Provider> \
-  # Use --etherscan-api-key <ETHERSCAN_API_KEY> if you are using etherscan
-  --verifier-api-key <Verification_Provider_API_KEY> \
-  --constructor-args <ABI_ENCODED_ARGS> \
-  --num-of-optimizations <OPTIMIZER_RUNS> \
-  <Contract_Address> \
-  <path/to/Contract.sol:ContractName>
-  --watch
-```
-
-### Troubleshooting
-
-<details>
-
-#### Permission Denied
-
-When installing dependencies with `forge install`, Github may throw a `Permission Denied` error
-
-Typically caused by missing Github SSH keys, and can be resolved by following the steps [here](https://docs.github.com/en/github/authenticating-to-github/connecting-to-github-with-ssh)
-
-Or [adding the keys to your ssh-agent](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent#adding-your-ssh-key-to-the-ssh-agent), if you have already uploaded SSH keys
-
-#### Anvil fork test failures
-
-Some versions of Foundry may limit contract code size to ~25kb, which could prevent local tests to fail. You can resolve this by setting the `code-size-limit` flag
-
-```
-anvil --code-size-limit 40000
-```
-
-#### Hook deployment failures
-
-Hook deployment failures are caused by incorrect flags or incorrect salt mining
-
-1. Verify the flags are in agreement:
-   - `getHookCalls()` returns the correct flags
-   - `flags` provided to `HookMiner.find(...)`
-2. Verify salt mining is correct:
-   - In **forge test**: the _deployer_ for: `new Hook{salt: salt}(...)` and `HookMiner.find(deployer, ...)` are the same. This will be `address(this)`. If using `vm.prank`, the deployer will be the pranking address
-   - In **forge script**: the deployer must be the CREATE2 Proxy: `0x4e59b44847b379578588920cA78FbF26c0B4956C`
-     - If anvil does not have the CREATE2 deployer, your foundry may be out of date. You can update it with `foundryup`
-
-</details>
-
-### Additional Resources
-
-- [Uniswap v4 docs](https://docs.uniswap.org/contracts/v4/overview)
-- [v4-periphery](https://github.com/uniswap/v4-periphery)
-- [v4-core](https://github.com/uniswap/v4-core)
-- [v4-by-example](https://v4-by-example.org)
+- **Performance fee** (charged only on returns above the benchmark, in shares locked for an epoch) is designed but not implemented.
+- **Rebalances never swap**, so a vault whose position has turned into a single token can only redeploy the part that fits the new range; the rest stays idle.
+- **Testnet deployment** (Unichain Sepolia) is pending; the demo runs on a local chain with mock tokens.
+- The agents are rule-based. An LLM-driven agent could propose ranges through the same `rebalance()` interface, because the hard limits and the bond bound what any agent can do.
