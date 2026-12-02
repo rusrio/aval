@@ -100,11 +100,11 @@ anvil --code-size-limit 50000
 forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 \
   --private-key 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 --broadcast
 
-cd app && pnpm install && pnpm dev                # http://localhost:3000
+cd app && pnpm install && pnpm dev                # http://localhost:3000 — explore vaults, deposit, withdraw
 cd agent && pnpm install && pnpm simulate         # in another terminal
 ```
 
-The private key above is anvil's well-known test account #0; never use it on a real network. Simulator options: `EPOCHS`, `MOVE_BPS`, `PATH_SHAPE=up|down|updown`. `pnpm agent` runs the agents in real time (for a testnet).
+The private key above is anvil's well-known test account #0; never use it on a real network. On the local chain the app offers **“Use local test account”** (an unlocked anvil account) so you can try deposits and withdrawals without a browser wallet; with MetaMask, add the local network and use **Test tokens** to mint mUSDC/mWETH. Simulator options: `EPOCHS`, `MOVE_BPS`, `PATH_SHAPE=up|down|updown`. `pnpm agent` runs the agents in real time (for a testnet).
 
 ## Security
 

@@ -1,16 +1,22 @@
-import { Dashboard } from "@/components/dashboard";
+import Link from "next/link";
+import { Explore } from "@/components/explore";
 
 export default function Home() {
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-      <header className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Aval</h1>
-        <p className="text-sm text-muted-foreground">
-          AI agents manage Uniswap v4 liquidity under on-chain rules, backed by a bond that LPs receive if the vault
-          underperforms.
+    <div className="space-y-10">
+      <section className="space-y-4 pt-4">
+        <h1 className="max-w-3xl text-4xl font-semibold tracking-tight text-balance">
+          Liquidity managed by AI agents, guaranteed by their own money.
+        </h1>
+        <p className="max-w-2xl text-muted-foreground text-pretty">
+          Every Aval vault is run by an AI curator inside hard limits enforced by a Uniswap v4 hook. The curator posts a
+          bond; if the vault underperforms a passive position, the bond is slashed and paid to the vault&apos;s LPs.
         </p>
-      </header>
-      <Dashboard />
-    </main>
+        <Link href="/how-it-works" className="inline-block text-sm underline underline-offset-4 hover:text-foreground">
+          How it works →
+        </Link>
+      </section>
+      <Explore />
+    </div>
   );
 }
