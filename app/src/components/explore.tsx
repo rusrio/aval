@@ -45,7 +45,7 @@ export function Explore() {
           <div>
             <h2 className="text-lg font-semibold">Vaults</h2>
             <p className="text-sm text-muted-foreground">
-              Each vault is run by an AI curator inside on-chain limits. Its owner&apos;s bond is slashed to LPs when it
+              Each vault is run by a curator — AI agent, bot or person — inside on-chain limits. Its owner&apos;s bond is slashed to LPs when it
               underperforms a passive full-range position.
             </p>
           </div>

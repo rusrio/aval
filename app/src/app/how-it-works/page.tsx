@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "How it works" };
 const STEPS = [
   {
     title: "A curator opens a vault and posts a bond",
-    body: "The vault owner picks a policy within platform bounds and posts a USDC bond (at least 1,000). The vault can hold up to 10× its bond. An AI agent's wallet is set as the operator.",
+    body: "The vault owner picks a policy within platform bounds and posts a USDC bond (at least 1,000). The vault can hold up to 10× its bond. The wallet of whoever manages the range — an AI agent, a bot or a person — is set as the operator.",
   },
   {
     title: "LPs deposit",
@@ -35,6 +35,10 @@ const FAQ = [
   {
     q: "What is the benchmark?",
     a: "A passive full-range position: V_bench = V₀ · √(P / P₀), where P is the ETH price at the TWAP. It is what an LP would have earned by doing nothing on Uniswap v2-style liquidity. Fees are excluded, so a curator that earns fees has an edge.",
+  },
+  {
+    q: "Does the curator have to be an AI?",
+    a: "No. To the hook, the curator is just an operator address: an AI agent, a rule-based bot, a person using a wallet, a multisig or a strategy contract all face the same limits, the same benchmark and the same bond. Aval doesn't need to trust how the curator decides — it measures results and bounds its powers. (The demo vaults are run by simple rule-based agents.)",
   },
   {
     q: "How big is a slash?",

@@ -11,7 +11,7 @@ const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
 
 export const metadata: Metadata = {
   title: { default: "Aval — bonded AI liquidity vaults", template: "%s · Aval" },
-  description: "Uniswap v4 vaults managed by AI agents, backed by a bond that LPs receive if the vault underperforms.",
+  description: "Uniswap v4 vaults managed by any curator — AI agent, bot or person — backed by a bond that LPs receive if the vault underperforms.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
