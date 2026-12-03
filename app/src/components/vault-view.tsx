@@ -100,6 +100,15 @@ export function VaultView({ params }: { params: Promise<{ id: string }> }) {
                 <Meter label="TVL vs cap" value={usd(vault.tvl)} max={usd(vault.cap)} hint="deposits are capped at 10× the bond" />
                 <Meter label="Bond vs minimum" value={usd(v.bond)} max={usd(MIN_BOND) * 2} hint={`safe mode below ${fmtUsd(usd(MIN_BOND))}`} danger={v.bond < MIN_BOND} />
               </div>
+              {v.lockedFeeShares > 0n && v.totalShares > 0n && (
+                <div className="rounded-md border px-3 py-2 text-xs text-muted-foreground">
+                  Curator fee earned last epoch:{" "}
+                  <span className="font-medium text-foreground">
+                    {fmtUsd((Number(v.lockedFeeShares) / Number(v.totalShares)) * usd(vault.value), 2)}
+                  </span>{" "}
+                  in shares, locked until the next settlement — burned and returned to LPs if this epoch underperforms.
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -167,6 +176,7 @@ function PolicyCard({ vault }: { vault: VaultState }) {
     ["Epoch length", `${fmtNum(p.epochLength / 60, 0)} min`],
     ["Slash tolerance", `${p.toleranceBps / 100}% below benchmark`],
     ["Slash ratio", `${p.slashRatioBps / 100}% of the shortfall`],
+    ["Curator performance fee", `${p.performanceFeeBps / 100}% of value above benchmark`],
   ];
   return (
     <Card>

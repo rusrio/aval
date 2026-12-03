@@ -110,4 +110,47 @@ contract BenchmarkFuzzTest is Test {
             PerformanceLib.slashAmount(bench, hi, tol, 5_000, bond)
         );
     }
+
+    // ------------------------------------------------------------------
+    // Performance fee
+    // ------------------------------------------------------------------
+
+    function test_feeShares_zeroCases() public pure {
+        assertEq(PerformanceLib.feeShares(0, 2_000, 1_000e6, 1e12), 0, "no excess");
+        assertEq(PerformanceLib.feeShares(100e6, 0, 1_000e6, 1e12), 0, "no fee");
+        assertEq(PerformanceLib.feeShares(100e6, 2_000, 1_000e6, 0), 0, "no shares");
+    }
+
+    /// 20% of 100 over a 1,000 vault: 20 of value -> shares worth 20 after minting.
+    function test_feeShares_worthTheFee() public pure {
+        uint256 s = PerformanceLib.feeShares(100e6, 2_000, 1_000e6, 1e15);
+        // s / (S + s) * V == fee  =>  s = fee * S / (V - fee)
+        assertEq(s, uint256(20e6) * 1e15 / (1_000e6 - 20e6));
+    }
+
+    /// Minted shares are never worth more than the fee (rounded in favor of LPs), and within rounding of it.
+    function testFuzz_feeShares_valueBounded(uint96 valueRaw, uint96 excessRaw, uint16 feeRaw, uint128 sharesRaw)
+        public
+        pure
+    {
+        uint256 value = bound(valueRaw, 1e6, type(uint96).max);
+        uint256 excess = bound(excessRaw, 0, value);
+        uint256 feeBps = bound(feeRaw, 0, 3_000);
+        uint256 shares = bound(sharesRaw, 1e6, type(uint128).max);
+        uint256 minted = PerformanceLib.feeShares(excess, feeBps, value, shares);
+        uint256 fee = excess * feeBps / 10_000;
+        uint256 worth = minted * value / (shares + minted);
+        assertLe(worth, fee);
+        if (fee > 0) assertApproxEqAbs(worth, fee, value / shares + 2);
+    }
+
+    function testFuzz_shortfall_matchesSlashBasis(uint128 bench, uint128 value, uint16 tolRaw) public pure {
+        uint256 tol = bound(tolRaw, 0, 500);
+        uint256 sf = PerformanceLib.shortfall(bench, value, tol);
+        uint256 floor = uint256(value) + (uint256(bench) * tol) / 10_000;
+        assertEq(sf, floor >= bench ? 0 : bench - floor);
+        // The slash is that shortfall times the ratio, capped by the bond.
+        uint256 slash = PerformanceLib.slashAmount(bench, value, tol, 5_000, type(uint256).max);
+        assertEq(slash, sf == 0 ? 0 : (sf * 5_000 + 9_999) / 10_000);
+    }
 }

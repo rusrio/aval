@@ -32,6 +32,7 @@ type Form = {
   epochMinutes: string;
   tolerancePct: string;
   slashRatioPct: string;
+  performanceFeePct: string;
 };
 
 const PRESETS: Record<string, { label: string; hint: string; values: Omit<Form, "operator" | "bond"> }> = {
@@ -48,6 +49,7 @@ const PRESETS: Record<string, { label: string; hint: string; values: Omit<Form, 
       epochMinutes: "10",
       tolerancePct: "1",
       slashRatioPct: "50",
+      performanceFeePct: "20",
     },
   },
   conservative: {
@@ -63,6 +65,7 @@ const PRESETS: Record<string, { label: string; hint: string; values: Omit<Form, 
       epochMinutes: "10",
       tolerancePct: "0.5",
       slashRatioPct: "70",
+      performanceFeePct: "10",
     },
   },
   active: {
@@ -78,6 +81,7 @@ const PRESETS: Record<string, { label: string; hint: string; values: Omit<Form, 
       epochMinutes: "10",
       tolerancePct: "2.5",
       slashRatioPct: "30",
+      performanceFeePct: "25",
     },
   },
 };
@@ -167,6 +171,15 @@ const FIELDS: { key: Field; label: string; unit: string; min: number; max: numbe
     max: 90,
     help: (v) => `${v}% of the shortfall beyond tolerance is taken from the bond.`,
   },
+  {
+    key: "performanceFeePct",
+    label: "Performance fee",
+    unit: "%",
+    min: 0,
+    max: 30,
+    help: (v) =>
+      `You earn ${v}% of the value the vault makes above the benchmark, in shares locked for one epoch — burned if the next epoch underperforms.`,
+  },
 ];
 
 function validate(form: Form): { errors: Partial<Record<keyof Form, string>>; values: Record<Field, number> } {
@@ -252,6 +265,7 @@ export function CreateVault() {
             epochLength: values.epochMinutes * 60,
             toleranceBps: Math.round(values.tolerancePct * 100),
             slashRatioBps: Math.round(values.slashRatioPct * 100),
+            performanceFeeBps: Math.round(values.performanceFeePct * 100),
           },
           form.operator as Address,
           bond,
@@ -371,10 +385,13 @@ export function CreateVault() {
             <Row label="Max TVL (10× bond)" value={fmtUsd(cap)} />
             <Row label="Settlement" value={`every ${values.epochMinutes || "—"} min`} />
             <Row label="Tolerance / slash ratio" value={`${values.tolerancePct || 0}% / ${values.slashRatioPct || 0}%`} />
+            <Row label="Your performance fee" value={`${values.performanceFeePct || 0}% above benchmark`} />
             <div className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
               Example: with {fmtUsd(cap)} deposited, an epoch that ends 3% below the benchmark costs you{" "}
               <span className="font-medium text-foreground">{fmtUsd(exampleSlash)}</span> of bond, paid to your LPs.
-              If the bond falls below {fmtUsd(usd(MIN_BOND))}, the vault enters safe mode.
+              If the bond falls below {fmtUsd(usd(MIN_BOND))}, the vault enters safe mode. An epoch that ends 3% above it
+              earns you <span className="font-medium text-foreground">{fmtUsd((cap * 3 * (values.performanceFeePct || 0)) / 10_000)}</span>{" "}
+              in vault shares, locked for one epoch.
             </div>
             {!account ? (
               canUseLocal ? (

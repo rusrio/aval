@@ -16,6 +16,8 @@ library PolicyLib {
     /// @param epochLength Seconds between settlements.
     /// @param toleranceBps Underperformance vs the benchmark that is not slashed, in bps of the benchmark value.
     /// @param slashRatioBps Fraction of the shortfall (beyond tolerance) taken from the bond, in bps (< 100%).
+    /// @param performanceFeeBps Owner's fee on the epoch's value above the benchmark, in bps, paid in shares that stay
+    ///        locked for one epoch (burned if the next epoch underperforms).
     struct Policy {
         uint24 maxRangeDeviationTicks;
         uint24 maxSpotTwapDeviationBps;
@@ -26,6 +28,7 @@ library PolicyLib {
         uint32 epochLength;
         uint16 toleranceBps;
         uint16 slashRatioBps;
+        uint16 performanceFeeBps;
     }
 
     // ------------------------------------------------------------------
@@ -44,6 +47,7 @@ library PolicyLib {
     uint16 internal constant MAX_TOLERANCE_BPS = 500;
     uint16 internal constant MIN_SLASH_RATIO_BPS = 1_000;
     uint16 internal constant MAX_SLASH_RATIO_BPS = 9_000;
+    uint16 internal constant MAX_PERFORMANCE_FEE_BPS = 3_000;
 
     error InvalidPolicy();
 
@@ -59,7 +63,7 @@ library PolicyLib {
             && p.minWidthTicks <= p.maxWidthTicks && int256(uint256(p.minWidthTicks)) >= int256(tickSpacing)
             && p.epochLength >= MIN_EPOCH_LENGTH && p.epochLength <= MAX_EPOCH_LENGTH
             && p.toleranceBps <= MAX_TOLERANCE_BPS && p.slashRatioBps >= MIN_SLASH_RATIO_BPS
-            && p.slashRatioBps <= MAX_SLASH_RATIO_BPS;
+            && p.slashRatioBps <= MAX_SLASH_RATIO_BPS && p.performanceFeeBps <= MAX_PERFORMANCE_FEE_BPS;
         if (!ok) revert InvalidPolicy();
     }
 }

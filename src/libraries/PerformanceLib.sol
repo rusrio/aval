@@ -117,16 +117,32 @@ library PerformanceLib {
         return bps > BPS ? BPS : bps;
     }
 
-    /// @notice `min(bond, max(0, bench - value - bench * toleranceBps) * slashRatioBps)`, ratio rounded up.
+    /// @notice Shortfall beyond tolerance: `max(0, bench - value - bench * toleranceBps)`. Zero means the vault met
+    ///         its benchmark (within tolerance) this epoch.
+    function shortfall(uint256 bench, uint256 value, uint256 toleranceBps) internal pure returns (uint256) {
+        uint256 floor = value + (bench * toleranceBps) / BPS;
+        return floor >= bench ? 0 : bench - floor;
+    }
+
+    /// @notice `min(bond, shortfall * slashRatioBps)`, ratio rounded up.
     /// @dev With slashRatioBps < BPS the result never exceeds the shortfall beyond tolerance.
     function slashAmount(uint256 bench, uint256 value, uint256 toleranceBps, uint256 slashRatioBps, uint256 bond)
         internal
         pure
         returns (uint256 slash)
     {
-        uint256 floor = value + (bench * toleranceBps) / BPS;
-        if (floor >= bench) return 0;
-        slash = FullMath.mulDivRoundingUp(bench - floor, slashRatioBps, BPS);
+        uint256 sf = shortfall(bench, value, toleranceBps);
+        if (sf == 0) return 0;
+        slash = FullMath.mulDivRoundingUp(sf, slashRatioBps, BPS);
         if (slash > bond) slash = bond;
+    }
+
+    /// @notice Shares to mint so that the owner's new shares are worth `excess * feeBps` of a vault worth `value`
+    ///         with `shares` outstanding: `fee * shares / (value - fee)`. Rounds down (in favor of LPs).
+    /// @param excess Vault value above the benchmark this epoch (bond token).
+    function feeShares(uint256 excess, uint256 feeBps, uint256 value, uint256 shares) internal pure returns (uint256) {
+        uint256 fee = (excess * feeBps) / BPS;
+        if (fee == 0 || shares == 0 || fee >= value) return 0;
+        return FullMath.mulDiv(fee, shares, value - fee);
     }
 }

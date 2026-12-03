@@ -41,6 +41,10 @@ const FAQ = [
     a: "No. To the hook, the curator is just an operator address: an AI agent, a rule-based bot, a person using a wallet, a multisig or a strategy contract all face the same limits, the same benchmark and the same bond. Aval doesn't need to trust how the curator decides — it measures results and bounds its powers. (The demo vaults are run by simple rule-based agents.)",
   },
   {
+    q: "How does the curator make money?",
+    a: "Through a performance fee set in the vault's policy (up to 30%), charged only on the value the vault makes above the benchmark. It is paid in vault shares that stay locked for one epoch: if the next epoch underperforms beyond tolerance, they are burned and their value goes back to the LPs. Curators earn when they beat a passive position and pay when they don't.",
+  },
+  {
     q: "How big is a slash?",
     a: "slash = min(bond, (benchmark − value − tolerance) × slash ratio). Tolerance and ratio are part of each vault's policy and are locked once it has deposits.",
   },

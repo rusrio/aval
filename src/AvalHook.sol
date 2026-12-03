@@ -117,6 +117,8 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
         uint256 inRange1;
         uint256 globalStart0;
         uint256 globalStart1;
+        // performance fee shares charged last settlement: vested or burned at the next one
+        uint256 lockedFeeShares;
     }
 
     struct PendingDeposit {
@@ -172,6 +174,9 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
     event OperatorChanged(uint256 indexed vaultId, address indexed oldOperator, address indexed newOperator);
     event SafeModeEntered(uint256 indexed vaultId, uint256 bond);
     event SafeModeExited(uint256 indexed vaultId);
+    event PerformanceFeeCharged(uint256 indexed vaultId, uint64 indexed epoch, uint256 feeValue, uint256 shares);
+    event FeeVested(uint256 indexed vaultId, address indexed owner, uint256 shares);
+    event FeeClawedBack(uint256 indexed vaultId, uint256 shares);
     /// @param vaultValue Vault value at TWAP before the slash (bond token).
     /// @param benchmarkValue Benchmark scaled to `totalShares` (0 if the epoch started without shares).
     /// @param inRangeBps Share of the pool's fee growth the vault's position captured this epoch (bps).
@@ -561,18 +566,20 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
         uint256 slashed =
             PerformanceLib.slashAmount(benchmark, vaultValue, v.policy.toleranceBps, v.policy.slashRatioBps, v.bond);
         if (slashed > 0) _slash(vaultId, v, epoch, bond0, slashed);
+        bool underperformed = PerformanceLib.shortfall(benchmark, vaultValue, v.policy.toleranceBps) > 0;
+        uint256 shares = _performanceFee(vaultId, v, epoch, underperformed, benchmark, vaultValue, totalShares);
 
         uint256 depositValue = PerformanceLib.valueInBond(v.pending0, v.pending1, sqrtTwap, bond0, false);
         uint256 postSlashValue = vaultValue + slashed;
-        uint256 minted = PerformanceLib.sharesForDeposit(depositValue, totalShares, postSlashValue);
+        uint256 minted = PerformanceLib.sharesForDeposit(depositValue, shares, postSlashValue);
 
         epochRates[vaultId][epoch] = EpochRate({
             sqrtPriceX96: sqrtTwap,
-            shareNum: totalShares + PerformanceLib.VIRTUAL_SHARES,
+            shareNum: shares + PerformanceLib.VIRTUAL_SHARES,
             valueDen: postSlashValue + PerformanceLib.VIRTUAL_ASSETS
         });
 
-        v.totalShares = totalShares + minted;
+        v.totalShares = shares + minted;
         v.idle0 += v.pending0;
         v.idle1 += v.pending1;
         v.pending0 = 0;
@@ -581,7 +588,7 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
         v.epochStart = uint64(block.timestamp);
         v.rebalancesThisEpoch = 0;
         v.benchValue0 = postSlashValue + depositValue;
-        v.benchShares0 = totalShares + minted;
+        v.benchShares0 = shares + minted;
         v.benchSqrtPrice0 = sqrtTwap;
         uint256 inRange = _closeInRange(vaultId, v, id, sqrtTwap, bond0);
 
@@ -843,6 +850,39 @@ contract AvalHook is BaseHook, IUnlockCallback, ReentrancyGuard {
     }
 
     /// @dev Moves `amount` of bond into the vault's idle bond-token balance (tokens already sit in the hook).
+    /// @dev Settles last epoch's locked fee shares (burned if this epoch underperformed beyond tolerance, otherwise
+    ///      vested to the owner), then locks this epoch's fee on value above the benchmark (none in safe mode).
+    ///      Runs before queued deposits are activated, so new LPs never pay it. Returns the new share supply.
+    function _performanceFee(
+        uint256 vaultId,
+        Vault storage v,
+        uint64 epoch,
+        bool underperformed,
+        uint256 benchmark,
+        uint256 value,
+        uint256 shares
+    ) internal returns (uint256) {
+        uint256 locked = v.lockedFeeShares;
+        if (locked > 0) {
+            v.lockedFeeShares = 0;
+            // With no other holder left, burning would orphan the value: vest instead.
+            if (underperformed && shares > locked) {
+                shares -= locked;
+                emit FeeClawedBack(vaultId, locked);
+            } else {
+                sharesOf[vaultId][v.owner] += locked;
+                emit FeeVested(vaultId, v.owner, locked);
+            }
+        }
+        if (v.safeMode || benchmark == 0 || value <= benchmark) return shares;
+        uint256 excess = value - benchmark;
+        uint256 fee = PerformanceLib.feeShares(excess, v.policy.performanceFeeBps, value, shares);
+        if (fee == 0) return shares;
+        v.lockedFeeShares = fee;
+        emit PerformanceFeeCharged(vaultId, epoch, (excess * v.policy.performanceFeeBps) / PerformanceLib.BPS, fee);
+        return shares + fee;
+    }
+
     function _slash(uint256 vaultId, Vault storage v, uint64 epoch, bool bond0, uint256 amount) internal {
         v.bond -= amount;
         if (bond0) v.idle0 += amount;

@@ -18,6 +18,9 @@ const SHOWN = new Set([
   "BondWithdrawn",
   "OperatorChangeProposed",
   "OperatorChanged",
+  "PerformanceFeeCharged",
+  "FeeVested",
+  "FeeClawedBack",
 ]);
 
 const LABEL: Record<string, string> = {
@@ -34,6 +37,9 @@ const LABEL: Record<string, string> = {
   BondWithdrawn: "Bond withdrawn",
   OperatorChangeProposed: "Operator change",
   OperatorChanged: "Operator changed",
+  PerformanceFeeCharged: "Curator fee",
+  FeeVested: "Fee vested",
+  FeeClawedBack: "Fee clawed back",
 };
 
 function amounts(a: Record<string, bigint>) {
@@ -64,6 +70,12 @@ function describe(e: AvalEvent): string {
       return amounts(a);
     case "SharesClaimed":
       return `${fmtNum(Number(a.shares) / 1e12, 2)} shares`;
+    case "PerformanceFeeCharged":
+      return `${fmtUsd(usd(a.feeValue), 2)} of value above the benchmark, in shares locked for one epoch`;
+    case "FeeVested":
+      return `${fmtNum(Number(a.shares) / 1e12, 2)} fee shares released to the curator`;
+    case "FeeClawedBack":
+      return `${fmtNum(Number(a.shares) / 1e12, 2)} fee shares burned: the epoch underperformed, value back to LPs`;
     case "BondAdded":
     case "BondWithdrawn":
       return fmtUsd(usd(a.amount));
@@ -75,6 +87,7 @@ function describe(e: AvalEvent): string {
 const tone: Record<string, "destructive" | "secondary" | "outline" | "default"> = {
   Slashed: "destructive",
   SafeModeEntered: "destructive",
+  FeeClawedBack: "destructive",
   EpochSettled: "secondary",
 };
 

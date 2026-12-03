@@ -128,7 +128,8 @@ contract Deploy is Script, Deployers {
             maxWidthTicks: 12_000,
             epochLength: epochLength,
             toleranceBps: 100,
-            slashRatioBps: 5_000
+            slashRatioBps: 5_000,
+            performanceFeeBps: 2_000
         });
     }
 

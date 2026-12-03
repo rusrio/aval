@@ -1086,6 +1086,11 @@ export const avalHookAbi = [
             "name": "slashRatioBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "performanceFeeBps",
+            "type": "uint16",
+            "internalType": "uint16"
           }
         ]
       },
@@ -1526,6 +1531,11 @@ export const avalHookAbi = [
             "name": "slashRatioBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "performanceFeeBps",
+            "type": "uint16",
+            "internalType": "uint16"
           }
         ]
       }
@@ -1861,6 +1871,50 @@ export const avalHookAbi = [
   },
   {
     "type": "event",
+    "name": "FeeClawedBack",
+    "inputs": [
+      {
+        "name": "vaultId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "shares",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "FeeVested",
+    "inputs": [
+      {
+        "name": "vaultId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "owner",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "shares",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "OperatorChangeCancelled",
     "inputs": [
       {
@@ -1918,6 +1972,37 @@ export const avalHookAbi = [
         "type": "address",
         "indexed": true,
         "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "PerformanceFeeCharged",
+    "inputs": [
+      {
+        "name": "vaultId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "epoch",
+        "type": "uint64",
+        "indexed": true,
+        "internalType": "uint64"
+      },
+      {
+        "name": "feeValue",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "shares",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
       }
     ],
     "anonymous": false
@@ -2591,6 +2676,11 @@ export const avalLensAbi = [
                 "name": "slashRatioBps",
                 "type": "uint16",
                 "internalType": "uint16"
+              },
+              {
+                "name": "performanceFeeBps",
+                "type": "uint16",
+                "internalType": "uint16"
               }
             ]
           },
@@ -2716,6 +2806,11 @@ export const avalLensAbi = [
           },
           {
             "name": "globalStart1",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lockedFeeShares",
             "type": "uint256",
             "internalType": "uint256"
           }

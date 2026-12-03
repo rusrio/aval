@@ -39,7 +39,8 @@ Each vault picks its policy within platform-wide bounds; the policy becomes immu
 3. **Slash**: `min(bond, (V_bench − V_vault − tolerance) · slashRatio)`; tolerance and ratio are policy fields. Slashed USDC is added to the vault's idle balance, raising the share price.
 4. Queued deposits are activated at the post-slash price, so new LPs can't front-run a slash.
 5. **In-range ratio**: the share of the pool's fee growth the vault's position captured this epoch (value-weighted at TWAP), emitted for the dashboard.
-6. **Safe mode**: if the bond falls below the minimum, the operator is disabled, deposits are blocked and every settlement moves the vault to a full-range position. Topping the bond back up exits safe mode.
+6. **Performance fee**: if the vault beat the benchmark, the owner earns `performanceFeeBps` (policy, ≤ 30%) of the excess, minted as vault shares that stay **locked for one epoch**. At the next settlement they are **burned** (value back to LPs) if that epoch underperformed beyond tolerance, otherwise vested to the owner. Charged before queued deposits activate, never in safe mode. Curators earn when they beat a passive position and pay when they don't.
+7. **Safe mode**: if the bond falls below the minimum, the operator is disabled, deposits are blocked and every settlement moves the vault to a full-range position. Topping the bond back up exits safe mode.
 
 ### Economics
 - **TVL cap** = bond × 10, checked on every deposit.
@@ -106,7 +107,7 @@ Or step by step:
 
 ```bash
 forge build
-forge test                                        # 133 tests: unit, fuzz, invariant
+forge test                                        # 146 tests: unit, fuzz, invariant
 
 # local demo
 anvil --code-size-limit 50000
@@ -137,7 +138,6 @@ Invariant tests drive random deposits, withdrawals, rebalances, swaps and settle
 
 ## Limitations and next steps
 
-- **Performance fee** (charged only on returns above the benchmark, in shares locked for an epoch) is designed but not implemented.
 - **Rebalances never swap**, so a vault whose position has turned into a single token can only redeploy the part that fits the new range; the rest stays idle.
 - **Testnet deployment** (Unichain Sepolia) is pending; the demo runs on a local chain with mock tokens.
 - **The demo agents are rule-based algorithms, not LLMs.** Next step: an LLM-driven agent proposing ranges through the same `rebalance()` call. The hook's hard limits and the bond bound whatever it decides, which is exactly what makes it safe to plug in.

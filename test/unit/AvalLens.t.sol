@@ -30,7 +30,8 @@ contract AvalLensTest is AvalFixture {
             maxWidthTicks: 54_321,
             epochLength: 611,
             toleranceBps: 37,
-            slashRatioBps: 4_321
+            slashRatioBps: 4_321,
+            performanceFeeBps: 1_234
         });
     }
 

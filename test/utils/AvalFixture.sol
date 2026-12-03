@@ -113,7 +113,8 @@ abstract contract AvalFixture is BaseTest {
             maxWidthTicks: 12_000,
             epochLength: 600,
             toleranceBps: 100,
-            slashRatioBps: 5_000
+            slashRatioBps: 5_000,
+            performanceFeeBps: 0 // fee tests set their own
         });
     }
 
