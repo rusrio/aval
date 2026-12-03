@@ -91,6 +91,15 @@ app/                      dashboard (Next.js, shadcn/ui, viem)
 
 Requirements: Foundry, Node 20+, pnpm.
 
+**One command** — fresh local chain, contracts, app and (optionally) the agents' simulation:
+
+```bash
+scripts/local-demo.sh                 # anvil + deploy + app on http://localhost:3000 (Ctrl-C stops all)
+SIMULATE=1 scripts/local-demo.sh      # also runs the 10-epoch simulation (vault B reaches safe mode at epoch 4)
+```
+
+Or step by step:
+
 ```bash
 forge build
 forge test                                        # 133 tests: unit, fuzz, invariant

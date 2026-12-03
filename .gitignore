@@ -21,3 +21,6 @@ deployments/31337.json
 
 # Local agent instructions
 CLAUDE.md
+
+# local demo logs (scripts/local-demo.sh)
+.demo-logs/
