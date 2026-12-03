@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/", label: "Vaults" },
+  { href: "/create", label: "Create vault" },
   { href: "/how-it-works", label: "How it works" },
 ];
 

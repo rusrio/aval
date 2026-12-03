@@ -112,6 +112,11 @@ const FRIENDLY: Record<string, string> = {
   EpochNotOver: "The epoch isn't over yet.",
   TwapNotWarm: "The price oracle is still warming up.",
   ZeroAmount: "Enter an amount.",
+  InvalidPolicy: "These rules are outside the platform limits.",
+  BondTooLow: "The bond is below the 1,000 USDC minimum.",
+  ZeroAddress: "Enter a valid operator address.",
+  InvalidPoolKey: "This pool isn't an Aval pool.",
+  TokenNotAllowed: "This token pair isn't allowed.",
 };
 
 function explain(e: unknown): string {

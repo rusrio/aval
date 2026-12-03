@@ -49,6 +49,10 @@ export function Explore() {
               underperforms a passive full-range position.
             </p>
           </div>
+          <div className="flex items-center gap-3">
+          <Link href="/create" className="text-sm underline underline-offset-4 hover:text-foreground">
+            Create a vault →
+          </Link>
           <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)}>
             <TabsList>
               <TabsTrigger value="all">All ({snap.vaults.length})</TabsTrigger>
@@ -56,6 +60,7 @@ export function Explore() {
               <TabsTrigger value="safe">Safe mode ({snap.totals.safeMode})</TabsTrigger>
             </TabsList>
           </Tabs>
+          </div>
         </div>
 
         <Card className="py-0">
