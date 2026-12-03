@@ -30,8 +30,9 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# Check listeners instead of connecting: on WSL a connect to a closed port can hang instead of failing.
 for port in 8545 3000; do
-  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+  if ss -ltn 2>/dev/null | grep -qE "[:.]$port\s"; then
     fail "port $port is already in use: stop the previous anvil / dev server first"
   fi
 done
