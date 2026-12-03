@@ -14,6 +14,8 @@ Actively managed liquidity vaults ask LPs to trust a curator, and more and more 
 
 *Aval* (Spanish for *guarantee* or *surety*) puts the curator's own money at stake. Every vault has an owner who posts a USDC bond. Each epoch, the vault is compared on-chain against a passive full-range benchmark; if it falls short beyond a tolerance, part of the bond is slashed **into the vault**, straight to its LPs. The operator (the agent's hot wallet) can only move the range, inside hard limits enforced by the hook, and can never take funds out.
 
+**Any curator.** Aval doesn't care *how* the curator decides. To the hook, the operator is just an address: an AI agent, a rule-based bot, a person clicking in a wallet, a multisig or a strategy contract all face the same hard limits, the same benchmark and the same bond. Aval doesn't need to trust the curator's method — it only measures results and bounds its powers. AI agents are the headline because that's where blind trust is growing fastest.
+
 ## How it works
 
 One `AvalHook` per chain serves many pools; each pool (one per pair, exclusive to the hook) hosts many vaults. Each vault owns its own position in the shared pool (`salt = vaultId`), with its own shares, bond, policy, owner and operator.
@@ -21,7 +23,7 @@ One `AvalHook` per chain serves many pools; each pool (one per pair, exclusive t
 | Role | Can do |
 |---|---|
 | **Owner** | Create the vault and post the bond (≥ 1,000 mUSDC), top it up, withdraw it with a one-epoch delay, change the operator with a one-epoch delay |
-| **Operator** (AI agent) | Only `rebalance(vaultId, tickLower, tickUpper)` |
+| **Operator** (any curator: AI agent, bot, person, multisig or contract) | Only `rebalance(vaultId, tickLower, tickUpper)` |
 | **LPs** | `deposit` (queued, activated at the next epoch), `withdraw` (any time, in-kind pro-rata) |
 
 ### Hard limits — enforced in `rebalance()`
@@ -55,7 +57,7 @@ The swap path never loops over vaults: all per-vault accounting happens in `reba
 
 ## Demo
 
-`agent/src/simulate.ts` replays an ETH price path (+5% per epoch, then −5%) with real swaps on a local chain, runs two agents and settles every epoch:
+`agent/src/simulate.ts` replays an ETH price path (+5% per epoch, then −5%) with real swaps on a local chain, runs two **rule-based** agents (no LLM in the loop) and settles every epoch:
 
 - **Agent A — active curator**: wide range, recentered whenever the TWAP drifts.
 - **Agent B — lazy curator**: deploys once into a narrow range and walks away. (A vault that never deploys can't be slashed: holding 50/50 always matches or beats a full-range position.)
@@ -138,4 +140,5 @@ Invariant tests drive random deposits, withdrawals, rebalances, swaps and settle
 - **Performance fee** (charged only on returns above the benchmark, in shares locked for an epoch) is designed but not implemented.
 - **Rebalances never swap**, so a vault whose position has turned into a single token can only redeploy the part that fits the new range; the rest stays idle.
 - **Testnet deployment** (Unichain Sepolia) is pending; the demo runs on a local chain with mock tokens.
-- The agents are rule-based. An LLM-driven agent could propose ranges through the same `rebalance()` interface, because the hard limits and the bond bound what any agent can do.
+- **The demo agents are rule-based algorithms, not LLMs.** Next step: an LLM-driven agent proposing ranges through the same `rebalance()` call. The hook's hard limits and the bond bound whatever it decides, which is exactly what makes it safe to plug in.
+- `agent/` only drives the two demo vaults; a vault created from the app's **Create vault** page needs its operator to call `rebalance()` (any of the curator types above).
