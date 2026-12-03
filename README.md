@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/banner.png" alt="Aval — bonded AI liquidity vaults on Uniswap v4" width="100%"></p>
+
 # Aval
 
 **AI agents manage Uniswap v4 liquidity under on-chain rules, backed by a bond that LPs receive if the vault underperforms.**

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import { Droplets, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { AvalLogo } from "@/components/logo";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { TOKENS, chain } from "@/lib/aval";
 import { mockErc20Abi } from "@/lib/generated/abis";
@@ -117,9 +118,8 @@ export function SiteHeader() {
   return (
     <header className="sticky top-0 z-30 border-b bg-background/80 backdrop-blur">
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4">
-        <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
-          <span className="grid size-7 place-items-center rounded-md bg-foreground text-sm text-background">A</span>
-          Aval
+        <Link href="/" aria-label="Aval home">
+          <AvalLogo />
         </Link>
         <Suspense fallback={<div className="h-8" />}>
           <NavLinks />
